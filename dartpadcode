@@ -1,0 +1,3591 @@
+// CzechConnect prototype, COIT20270 Assignment 2.
+// Runs on DartPad as one file.
+// Sections:
+// 1. Settings and official sources
+// 2. Data and verified content
+// 3. App state
+// 4. Theme and adaptive navigation
+// 5. Shared widgets and helpers
+// 6. Screens 1 to 10
+// 7. AI chatbot and privacy check
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:animations/animations.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:material_ui/material_ui.dart';
+
+// 1. Settings and official sources
+// Public proxy address, not a secret.
+const String chatbotProxyUrl = String.fromEnvironment(
+  'CHATBOT_PROXY_URL',
+  defaultValue:
+      'https://czechconnect-ai-proxy.czechconnect-ai-proxy.workers.dev/chat',
+);
+
+bool get isChatbotConfigured => !chatbotProxyUrl.contains('YOUR-SUBDOMAIN');
+
+const String sourceCheckedDate = '10 Dec 2026';
+
+abstract final class OfficialUrls {
+  static const String home = 'https://mzv.gov.cz/sydney/en/index.html';
+  static const String contacts = 'https://mzv.gov.cz/sydney/en/kontakty.html';
+  static const String passports =
+      'https://mzv.gov.cz/sydney/en/visa_consular_information/consular_information/czech_passports/index_1.html';
+  static const String citizenship =
+      'https://mzv.gov.cz/sydney/en/visa_consular_information/consular_information/czech_citizenship/index.html';
+  static const String certificates =
+      'https://mzv.gov.cz/sydney/en/visa_consular_information/consular_information/duplicate_of_a_czech_birth_marriage_or/index.html';
+  static const String criminalRecord =
+      'https://mzv.gov.cz/sydney/en/visa_consular_information/consular_information/czech_criminal_record_2/index.html';
+  static const String fees =
+      'https://mzv.gov.cz/sydney/en/visa_consular_information/visa_and_consular_fees/index.html';
+  static const String cardPaymentNotice =
+      'https://mzv.gov.cz/sydney/en/visa_consular_information/visa_and_consular_fees/please_note_that_the_consulate_general.html';
+  static const String passportDays =
+      'https://mzv.gov.cz/sydney/en/visa_consular_information/consular_days/index.html';
+  static const String passportDaysPerth =
+      'https://mzv.gov.cz/sydney/en/visa_consular_information/consular_days/the_consulate_general_of_the_czech_3.html';
+  static const String passportDaysNewZealand =
+      'https://mzv.gov.cz/sydney/en/visa_consular_information/consular_days/the_consulate_general_of_the_czech_1.html';
+  static const String perthInterestForm =
+      'https://forms.office.com/e/kXB3vpAgCK';
+  static const String visaAppointments =
+      'https://mzv.gov.cz/sydney/en/visa_consular_information/visa_information/schedule_my_appointment/index.html';
+  static const String schengenVisas =
+      'https://mzv.gov.cz/sydney/en/visa_consular_information/visa_information/short_stay_visas/index.html';
+  static const String longTermVisas =
+      'https://mzv.gov.cz/sydney/en/visa_consular_information/visa_information/long_stay_visas/index.html';
+  static const String workAndHoliday =
+      'https://mzv.gov.cz/sydney/en/visa_consular_information/visa_information/long_stay_visas/the_youth_work_and_holidays_programme.html';
+  static const String etias =
+      'https://mzv.gov.cz/sydney/en/visa_consular_information/consular_information/etias_european_travel_information_and.html';
+  static const String czechSlovakBall =
+      'https://mzv.gov.cz/sydney/en/culture_events/the_inaugural_czech_slovak_ball_in.html';
+  static const String lidiceExhibition =
+      'https://mzv.gov.cz/sydney/en/culture_events/invitation_to_participate_in_the_55th.html';
+  static const String svejkInSydney =
+      'https://mzv.gov.cz/sydney/en/culture_events/good_soldier_svejk_in_sydney.html';
+  static const String lindauerWoodville =
+      'https://mzv.gov.cz/sydney/en/culture_events/remembering_gottfried_lindauer_in.html';
+}
+
+abstract final class ConsulateContact {
+  static const String consularEmail = 'sydney.consulate@mzv.gov.cz';
+  static const String visaEmail = 'sydney.visa@mzv.gov.cz';
+  static const String generalEmail = 'sydney@mzv.gov.cz';
+  static const String phone = '+61 2 9581 0111';
+  static const String emergencyPhone = '+420 222 420 222';
+  static const String streetAddress =
+      '169 Military Road, Dover Heights NSW 2030';
+  static const String postalAddress = 'PO Box 132, Vaucluse NSW 2030';
+}
+
+// 2. Data and verified content
+enum ServiceCategory {
+  passportsAndCitizenship('Passports and citizenship'),
+  certificatesAndRecords('Certificates and records'),
+  visas('Visas'),
+  regionalAndTravel('Regional services and travel');
+
+  const ServiceCategory(this.label);
+  final String label;
+}
+
+class ConsularService {
+  const ConsularService({
+    required this.id,
+    required this.title,
+    required this.shortDescription,
+    required this.icon,
+    required this.category,
+    required this.overview,
+    required this.keyPoints,
+    required this.contactEmail,
+    required this.sourceUrl,
+    this.documentNotes = const [],
+    this.steps = const [],
+    this.collectionOptions = const [],
+    this.temporaryNotice,
+    this.hasChecklist = false,
+  });
+
+  final String id;
+  final String title;
+  final String shortDescription;
+  final IconData icon;
+  final ServiceCategory category;
+  final String overview;
+  final List<String> keyPoints;
+  final List<String> documentNotes;
+  final List<String> steps;
+  final List<String> collectionOptions;
+  final String contactEmail;
+  final String sourceUrl;
+  final String? temporaryNotice;
+  final bool hasChecklist;
+}
+
+abstract final class ConsularServices {
+  static const ConsularService passport = ConsularService(
+    id: 'passport',
+    title: 'Czech passports',
+    shortDescription: 'Apply in person in Sydney or at a Passport Day',
+    icon: Icons.badge_outlined,
+    category: ServiceCategory.passportsAndCitizenship,
+    overview:
+        'Czech citizens apply for a passport in person: at the Consulate General '
+        'in Sydney (ACT residents: the Embassy in Canberra) or at a published '
+        'regional Passport Day.',
+    keyPoints: [
+      'Attend in person. A consular officer takes your photo on site.',
+      'Fingerprints are collected from applicants older than 12.',
+      'No appointment is needed in Sydney, but email the consular section at '
+          'least one week before you visit.',
+      'Pay the fee when you apply, by credit or debit card. Amounts are on the '
+          'official fees page.',
+      'The Consulate recommends applying when your passport still has about '
+          'one year of validity.',
+    ],
+    documentNotes: [
+      'A valid Czech passport, Czech national ID, or a certificate of Czech '
+          'citizenship issued within the last year.',
+      'An expired Czech passport or ID is accepted if it was issued on or '
+          'after 1 January 2014.',
+      'Expired documents issued up to 31 December 2013 need a certificate of '
+          'Czech citizenship issued after 1 January 2014.',
+      'Children born overseas after 1 January 2014: a birth certificate issued '
+          'by the Zvláštní matrika in Brno.',
+      'In all other cases, apply for a certificate of Czech citizenship first.',
+    ],
+    steps: [
+      'Check which proof of citizenship you hold.',
+      'Work through the document checklist.',
+      'Email the consular section a week ahead, or register for a Passport Day.',
+      'Attend in person for your photo and fingerprints, and pay by card.',
+      'Collect the new passport and hand back the old one.',
+    ],
+    collectionOptions: [
+      'In person where you applied (Sydney or Canberra).',
+      'At an Honorary Consulate: tell the consular officer in advance and '
+          'provide a prepaid envelope. Extra postage may apply.',
+      'At a municipal office in the Czech Republic.',
+    ],
+    temporaryNotice:
+        'The Consulate General will not accept card payments from '
+        '28 Dec 2026 to 1 Jan 2027.',
+    contactEmail: ConsulateContact.consularEmail,
+    sourceUrl: OfficialUrls.passports,
+    hasChecklist: true,
+  );
+
+  static const ConsularService citizenship = ConsularService(
+    id: 'citizenship',
+    title: 'Czech citizenship',
+    shortDescription: 'Certificates of citizenship and related guidance',
+    icon: Icons.flag_outlined,
+    category: ServiceCategory.passportsAndCitizenship,
+    overview:
+        'A certificate of Czech citizenship may be needed before you can apply '
+        'for a passport, for example when your Czech documents expired before 2014.',
+    keyPoints: [
+      'Requirements depend on your family history and documents, so they are '
+          'not summarised in this prototype.',
+      'Read the official page, then email the consular section with questions.',
+      'Not available at regional Passport Days.',
+    ],
+    contactEmail: ConsulateContact.consularEmail,
+    sourceUrl: OfficialUrls.citizenship,
+  );
+
+  static const ConsularService certificates = ConsularService(
+    id: 'certificates',
+    title: 'Birth, marriage and death certificates',
+    shortDescription: 'Duplicates of Czech civil registry certificates',
+    icon: Icons.description_outlined,
+    category: ServiceCategory.certificatesAndRecords,
+    overview:
+        'The Consulate handles requests for duplicates of Czech birth, marriage '
+        'and death certificates.',
+    keyPoints: [
+      'Document requirements are listed on the official page.',
+      'Not available at regional Passport Days. Email sydney@mzv.gov.cz.',
+    ],
+    contactEmail: ConsulateContact.generalEmail,
+    sourceUrl: OfficialUrls.certificates,
+  );
+
+  static const ConsularService criminalRecord = ConsularService(
+    id: 'criminal-record',
+    title: 'Czech criminal record extract',
+    shortDescription: 'Request an extract from the Czech criminal register',
+    icon: Icons.gavel_outlined,
+    category: ServiceCategory.certificatesAndRecords,
+    overview: 'Information on requesting an extract from the Czech criminal register.',
+    keyPoints: [
+      'How to apply is explained on the official page.',
+      'Not available at regional Passport Days. Email sydney@mzv.gov.cz.',
+    ],
+    contactEmail: ConsulateContact.generalEmail,
+    sourceUrl: OfficialUrls.criminalRecord,
+  );
+
+  static const List<ConsularService> all = [
+    passport,
+    citizenship,
+    certificates,
+    criminalRecord,
+  ];
+
+  static ConsularService byId(String id) =>
+      all.firstWhere((service) => service.id == id);
+}
+
+enum DirectoryTarget {
+  serviceInformation,
+  visaGuidance,
+  regionalPassportDays,
+  travelAndCommunity,
+}
+
+class DirectoryEntry {
+  const DirectoryEntry({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.category,
+    required this.target,
+    this.serviceId,
+    this.searchTerms = '',
+  });
+
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final ServiceCategory category;
+  final DirectoryTarget target;
+  final String? serviceId;
+  final String searchTerms;
+
+  bool matches(String query) => '$title $subtitle $searchTerms'
+      .toLowerCase()
+      .contains(query.toLowerCase());
+}
+
+final List<DirectoryEntry> directoryEntries = [
+  for (final service in ConsularServices.all)
+    DirectoryEntry(
+      title: service.title,
+      subtitle: service.shortDescription,
+      icon: service.icon,
+      category: service.category,
+      target: DirectoryTarget.serviceInformation,
+      serviceId: service.id,
+      searchTerms: service.id == 'passport'
+          ? 'renew renewal travel document fingerprints'
+          : '',
+    ),
+  const DirectoryEntry(
+    title: 'Visa guidance and appointments',
+    subtitle: 'Schengen, long-term and Work and Holiday visas',
+    icon: Icons.airplane_ticket_outlined,
+    category: ServiceCategory.visas,
+    target: DirectoryTarget.visaGuidance,
+    searchTerms: 'schengen work holiday long stay residence appointment',
+  ),
+  const DirectoryEntry(
+    title: 'Regional Passport Days',
+    subtitle: 'Passport applications outside Sydney',
+    icon: Icons.location_on_outlined,
+    category: ServiceCategory.regionalAndTravel,
+    target: DirectoryTarget.regionalPassportDays,
+    searchTerms:
+        'perth brisbane adelaide melbourne new zealand regional visit mobile',
+  ),
+  const DirectoryEntry(
+    title: 'Travel and community',
+    subtitle: 'ETIAS, notices and community events',
+    icon: Icons.public,
+    category: ServiceCategory.regionalAndTravel,
+    target: DirectoryTarget.travelAndCommunity,
+    searchTerms: 'etias travel events culture news',
+  ),
+];
+
+class ChecklistItem {
+  const ChecklistItem({
+    required this.id,
+    required this.title,
+    required this.detail,
+  });
+
+  final String id;
+  final String title;
+  final String detail;
+}
+
+const List<ChecklistItem> passportChecklistItems = [
+  ChecklistItem(
+    id: 'proof-of-citizenship',
+    title: 'Proof of Czech citizenship',
+    detail: 'Valid passport, national ID, or citizenship certificate issued within the last year',
+  ),
+  ChecklistItem(
+    id: 'expired-document-date',
+    title: 'Issue date of any expired passport or ID checked',
+    detail: 'Accepted on its own only if issued on or after 1 January 2014',
+  ),
+  ChecklistItem(
+    id: 'current-passport',
+    title: 'Current passport packed',
+    detail: 'You hand it back when you collect the new passport',
+  ),
+  ChecklistItem(
+    id: 'consulate-notified',
+    title: 'Consulate notified a week ahead',
+    detail: 'Email sydney.consulate@mzv.gov.cz, or register for a Passport Day',
+  ),
+  ChecklistItem(
+    id: 'payment-card',
+    title: 'Credit or debit card for the fee',
+    detail: 'Check the amount on the official fees page',
+  ),
+  ChecklistItem(
+    id: 'collection-choice',
+    title: 'Collection place chosen',
+    detail: 'Sydney, an Honorary Consulate (prepaid envelope) or a Czech municipal office',
+  ),
+];
+
+enum VisaCategory {
+  schengenShortStay('Schengen short stay', Icons.luggage_outlined),
+  longTermStay('Long-term visa or residence', Icons.home_work_outlined),
+  workAndHoliday('Work and Holiday', Icons.work_outline);
+
+  const VisaCategory(this.label, this.icon);
+  final String label;
+  final IconData icon;
+}
+
+class VisaGuidance {
+  const VisaGuidance({
+    required this.category,
+    required this.summary,
+    required this.requirements,
+    required this.requestEmailItems,
+    required this.sourceUrl,
+  });
+
+  final VisaCategory category;
+  final String summary;
+  final List<String> requirements;
+  final List<String> requestEmailItems;
+  final String sourceUrl;
+}
+
+const Map<VisaCategory, VisaGuidance> visaGuidanceByCategory = {
+  VisaCategory.schengenShortStay: VisaGuidance(
+    category: VisaCategory.schengenShortStay,
+    summary:
+        'Australian and New Zealand passport holders can stay in the Schengen Area '
+        'for up to 90 days in any 180-day period without a visa. A visa is needed '
+        'for profitable purposes such as employment or scientific research.',
+    requirements: [
+      'Apply no earlier than six months and no later than 15 days before the trip.',
+      'Processing takes at least 15 consecutive days.',
+      'Your passport stays at the Consulate for the whole application process.',
+      'Submit the application and all supporting documents as hard copies.',
+      'Incomplete applications are not accepted.',
+    ],
+    requestEmailItems: [
+      'Full name, phone and email',
+      'Country that issued your passport',
+      'Current visa or residence permit (Australia: VEVO showing more than one year of stay)',
+      'Intended departure date',
+      'Detailed itinerary with the days spent in each Schengen country',
+      'Proof of purpose, e.g. an invitation letter or conference registration',
+    ],
+    sourceUrl: OfficialUrls.schengenVisas,
+  ),
+  VisaCategory.longTermStay: VisaGuidance(
+    category: VisaCategory.longTermStay,
+    summary:
+        'For stays longer than 90 days. The purpose of your stay determines which '
+        'visa or residence permit applies.',
+    requirements: [
+      'Check the official long-term visa pages for the documents your purpose needs.',
+      'Submit the application and all supporting documents as hard copies.',
+      'Incomplete applications are not accepted.',
+    ],
+    requestEmailItems: [
+      'Full name, phone and email',
+      'Country that issued your passport',
+      'Current visa or residence permit (Australia: VEVO showing more than two years of continuous stay)',
+      'Whether you are applying for a visa or a residence permit',
+      'Purpose of your stay',
+    ],
+    sourceUrl: OfficialUrls.longTermVisas,
+  ),
+  VisaCategory.workAndHoliday: VisaGuidance(
+    category: VisaCategory.workAndHoliday,
+    summary:
+        'For Australian citizens aged 18 to 26 (inclusive) when the application is '
+        'received. Valid for up to 12 months, cannot be extended or repeated. '
+        '500 places each year.',
+    requirements: [
+      'Signed application form and two identical 35 × 45 mm photos.',
+      'Original Australian passport valid at least three months beyond the stay.',
+      'Signed consent form for processing personal data.',
+      'Proof of accommodation and of sufficient funds.',
+      'Signed statutory declaration of no criminal convictions in Australia.',
+      'Travel medical insurance, shown when the visa is affixed.',
+      'Lodge in person at the Consulate General with an appointment.',
+      'Processing can take up to 60 days. Fee: CZK 2,500, paid in AUD.',
+    ],
+    requestEmailItems: [
+      'Full name, phone and email',
+      'Country that issued your passport',
+      'That you are applying for the Work and Holiday visa',
+    ],
+    sourceUrl: OfficialUrls.workAndHoliday,
+  ),
+};
+
+enum VisitStatus {
+  published('Published by the Consulate', Icons.verified_outlined),
+  noDatePublished('No date published', Icons.event_busy_outlined);
+
+  const VisitStatus(this.label, this.icon);
+  final String label;
+  final IconData icon;
+}
+
+class RegionalVisit {
+  const RegionalVisit({
+    required this.id,
+    required this.location,
+    required this.interestLocation,
+    required this.status,
+    required this.details,
+    required this.sourceUrl,
+    this.dateLabel,
+    this.announcedLabel,
+    this.officialFormUrl,
+  });
+
+  final String id;
+  final String location;
+
+  final String interestLocation;
+  final VisitStatus status;
+  final List<String> details;
+  final String sourceUrl;
+  final String? dateLabel;
+  final String? announcedLabel;
+  final String? officialFormUrl;
+}
+
+// Only dates the Consulate has published.
+const List<RegionalVisit> regionalVisits = [
+  RegionalVisit(
+    id: 'perth',
+    location: 'Perth',
+    interestLocation: 'Perth',
+    status: VisitStatus.published,
+    dateLabel: '3–5 March 2027',
+    announcedLabel: 'Announced 8 Dec 2026',
+    details: [
+      'Appointments only. Register interest with the Consulate\'s online form, one form per person.',
+      'Details on reserving a timeslot will follow in early February 2027.',
+      'Offered: passport applications, and handover of passports applied for in Sydney.',
+      'Not offered: Czech ID cards (občanské průkazy) and other consular services.',
+    ],
+    sourceUrl: OfficialUrls.passportDaysPerth,
+    officialFormUrl: OfficialUrls.perthInterestForm,
+  ),
+  RegionalVisit(
+    id: 'new-zealand',
+    location: 'New Zealand (Auckland, Christchurch)',
+    interestLocation: 'New Zealand',
+    status: VisitStatus.published,
+    dateLabel: '7–10 December 2026',
+    announcedLabel: 'Announced 31 Aug 2026, updated 25 Nov 2026',
+    details: [
+      'Passport applications accepted on these days.',
+      'See the official notice for venues and booking details.',
+    ],
+    sourceUrl: OfficialUrls.passportDaysNewZealand,
+  ),
+  RegionalVisit(
+    id: 'brisbane',
+    location: 'Brisbane',
+    interestLocation: 'Brisbane',
+    status: VisitStatus.noDatePublished,
+    details: [
+      'Listed by the Consulate as a Passport Day location. No date is currently published.',
+      'Closest listed location for Queensland residents.',
+      'Registering interest helps the Consulate gauge demand.',
+    ],
+    sourceUrl: OfficialUrls.passportDays,
+  ),
+  RegionalVisit(
+    id: 'melbourne',
+    location: 'Melbourne',
+    interestLocation: 'Melbourne',
+    status: VisitStatus.noDatePublished,
+    details: [
+      'Listed by the Consulate as a Passport Day location. No date is currently published.',
+      'Registering interest helps the Consulate gauge demand.',
+    ],
+    sourceUrl: OfficialUrls.passportDays,
+  ),
+  RegionalVisit(
+    id: 'adelaide',
+    location: 'Adelaide',
+    interestLocation: 'Adelaide',
+    status: VisitStatus.noDatePublished,
+    details: [
+      'Listed by the Consulate as a Passport Day location. No date is currently published.',
+      'Registering interest helps the Consulate gauge demand.',
+    ],
+    sourceUrl: OfficialUrls.passportDays,
+  ),
+];
+
+const List<String> interestLocations = [
+  'Perth',
+  'Brisbane',
+  'Melbourne',
+  'Adelaide',
+  'New Zealand',
+  'Other regional location',
+];
+
+class PublishedNotice {
+  const PublishedNotice({
+    required this.title,
+    required this.dateLabel,
+    required this.summary,
+    required this.icon,
+    required this.sourceUrl,
+  });
+
+  final String title;
+  final String dateLabel;
+  final String summary;
+  final IconData icon;
+  final String sourceUrl;
+}
+
+const List<PublishedNotice> travelNotices = [
+  PublishedNotice(
+    title: 'ETIAS: launching in 2027, not yet operational',
+    dateLabel: 'Posted 15 Nov 2026',
+    summary:
+        'Will apply to visa-exempt travellers, including Australian and New Zealand '
+        'citizens. Official portal: travel-europe.europa.eu. Sites charging fees now '
+        'are fraudulent.',
+    icon: Icons.flight_takeoff,
+    sourceUrl: OfficialUrls.etias,
+  ),
+  PublishedNotice(
+    title: 'No card payments from 28 Dec 2026 to 1 Jan 2027',
+    dateLabel: 'Posted 2 Dec 2026',
+    summary: 'The Consulate General will not accept card payments during this period.',
+    icon: Icons.credit_card_off_outlined,
+    sourceUrl: OfficialUrls.cardPaymentNotice,
+  ),
+  PublishedNotice(
+    title: 'Short visits: up to 90 days in any 180 without a visa',
+    dateLabel: 'Visa information page',
+    summary:
+        'Applies to Australian and New Zealand passport holders. Work or research '
+        'stays need a visa.',
+    icon: Icons.luggage_outlined,
+    sourceUrl: OfficialUrls.schengenVisas,
+  ),
+];
+
+const List<PublishedNotice> communityNotices = [
+  PublishedNotice(
+    title: 'The Inaugural Czech & Slovak Ball in Sydney 2026',
+    dateLabel: 'Posted 5 Oct 2026',
+    summary: 'Community event published by the Consulate General.',
+    icon: Icons.celebration_outlined,
+    sourceUrl: OfficialUrls.czechSlovakBall,
+  ),
+  PublishedNotice(
+    title: 'Invitation: 55th International Children\'s Exhibition of Fine Arts Lidice 2027',
+    dateLabel: 'Posted 28 Sep 2026',
+    summary: 'Invitation to participate, published by the Consulate General.',
+    icon: Icons.palette_outlined,
+    sourceUrl: OfficialUrls.lidiceExhibition,
+  ),
+  PublishedNotice(
+    title: 'Good Soldier Švejk in Sydney',
+    dateLabel: 'Posted 17 Sep 2026',
+    summary: 'Cultural event published by the Consulate General.',
+    icon: Icons.theater_comedy_outlined,
+    sourceUrl: OfficialUrls.svejkInSydney,
+  ),
+  PublishedNotice(
+    title: 'Remembering Gottfried Lindauer in Woodville, New Zealand',
+    dateLabel: 'Posted 29 Jun 2026',
+    summary: 'Community commemoration published by the Consulate General.',
+    icon: Icons.history_edu_outlined,
+    sourceUrl: OfficialUrls.lindauerWoodville,
+  ),
+];
+
+enum NotificationTopic {
+  passportDays('Passport Days', 'When a visit is announced'),
+  travelNotices('Travel notices', 'ETIAS and other travel changes'),
+  communityEvents('Community events', 'Cultural and community news');
+
+  const NotificationTopic(this.label, this.description);
+  final String label;
+  final String description;
+}
+
+// 3. App state
+// Settings kept in memory only.
+class AppState extends ChangeNotifier {
+  double _textScale = 1.0;
+  bool _highContrast = false;
+  final Map<NotificationTopic, bool> _notificationOptIns = {
+    for (final topic in NotificationTopic.values) topic: false,
+  };
+  final Set<String> _completedChecklistItems = {};
+
+  double get textScale => _textScale;
+  bool get highContrast => _highContrast;
+  Set<String> get completedChecklistItems =>
+      Set.unmodifiable(_completedChecklistItems);
+
+  bool isOptedIn(NotificationTopic topic) =>
+      _notificationOptIns[topic] ?? false;
+  bool isChecklistItemComplete(String itemId) =>
+      _completedChecklistItems.contains(itemId);
+
+  void setTextScale(double value) {
+    _textScale = value;
+    notifyListeners();
+  }
+
+  void setHighContrast(bool value) {
+    _highContrast = value;
+    notifyListeners();
+  }
+
+  void setNotificationOptIn(NotificationTopic topic, bool optedIn) {
+    _notificationOptIns[topic] = optedIn;
+    notifyListeners();
+  }
+
+  void setChecklistItem(String itemId, {required bool complete}) {
+    if (complete) {
+      _completedChecklistItems.add(itemId);
+    } else {
+      _completedChecklistItems.remove(itemId);
+    }
+    notifyListeners();
+  }
+
+  void replaceChecklist(Set<String> itemIds) {
+    _completedChecklistItems
+      ..clear()
+      ..addAll(itemIds);
+    notifyListeners();
+  }
+}
+
+class AppStateScope extends InheritedNotifier<AppState> {
+  const AppStateScope({
+    super.key,
+    required AppState super.notifier,
+    required super.child,
+  });
+
+  static AppState of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<AppStateScope>()!.notifier!;
+}
+
+// 4. Theme and adaptive navigation
+void main() => runApp(const CzechConnectApp());
+
+class CzechConnectApp extends StatefulWidget {
+  const CzechConnectApp({super.key});
+
+  @override
+  State<CzechConnectApp> createState() => _CzechConnectAppState();
+}
+
+class _CzechConnectAppState extends State<CzechConnectApp> {
+  final AppState _appState = AppState();
+
+  @override
+  void dispose() {
+    _appState.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AppStateScope(
+      notifier: _appState,
+      child: ListenableBuilder(
+        listenable: _appState,
+        builder: (context, _) => MaterialApp(
+          title: 'CzechConnect',
+          debugShowCheckedModeBanner: false,
+          theme: buildCzechConnectTheme(highContrast: _appState.highContrast),
+          builder: (context, child) {
+            final mediaQuery = MediaQuery.of(context);
+            // Apply the user's text size choice.
+            final scale = mediaQuery.textScaler.scale(1) * _appState.textScale;
+            return MediaQuery(
+              data: mediaQuery.copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            );
+          },
+          home: const AdaptiveDestinationScaffold(),
+        ),
+      ),
+    );
+  }
+}
+
+ThemeData buildCzechConnectTheme({required bool highContrast}) {
+  // All colours come from one seed.
+  final colorScheme = ColorScheme.fromSeed(
+    seedColor: const Color(0xFF11457E),
+    contrastLevel: highContrast ? 1.0 : 0.0,
+  );
+  return ThemeData(
+    colorScheme: colorScheme,
+    inputDecorationTheme: const InputDecorationTheme(
+      border: OutlineInputBorder(),
+    ),
+    snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+  );
+}
+
+// Material 3 breakpoints: 600, 840, 1200.
+enum WindowSizeClass {
+  compact,
+  medium,
+  expanded,
+  large;
+
+  static WindowSizeClass fromWidth(double width) {
+    if (width < 600) return compact;
+    if (width < 840) return medium;
+    if (width < 1200) return expanded;
+    return large;
+  }
+}
+
+abstract final class DestinationIndex {
+  static const int home = 0;
+  static const int services = 1;
+  static const int regional = 2;
+  static const int information = 3;
+}
+
+class AppDestination {
+  const AppDestination(this.label, this.icon, this.selectedIcon);
+
+  final String label;
+  final IconData icon;
+  final IconData selectedIcon;
+}
+
+const List<AppDestination> appDestinations = [
+  AppDestination('Home', Icons.home_outlined, Icons.home),
+  AppDestination('Services', Icons.assignment_outlined, Icons.assignment),
+  AppDestination('Regional', Icons.location_on_outlined, Icons.location_on),
+  AppDestination('Information', Icons.info_outline, Icons.info),
+];
+
+class AdaptiveDestinationScaffold extends StatefulWidget {
+  const AdaptiveDestinationScaffold({super.key});
+
+  @override
+  State<AdaptiveDestinationScaffold> createState() =>
+      _AdaptiveDestinationScaffoldState();
+}
+
+class _AdaptiveDestinationScaffoldState
+    extends State<AdaptiveDestinationScaffold> {
+  int _selectedIndex = DestinationIndex.home;
+
+  final TextEditingController _directorySearchController =
+      TextEditingController();
+
+  @override
+  void dispose() {
+    _directorySearchController.dispose();
+    super.dispose();
+  }
+
+  void _selectDestination(int index) => setState(() => _selectedIndex = index);
+
+  void _searchServices(String query) {
+    _directorySearchController.text = query.trim();
+    _selectDestination(DestinationIndex.services);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sizeClass = WindowSizeClass.fromWidth(
+      MediaQuery.sizeOf(context).width,
+    );
+
+    // Keeps each tab's scroll position.
+    final destinationBody = IndexedStack(
+      index: _selectedIndex,
+      children: [
+        HomeDashboardScreen(
+          onSearchServices: _searchServices,
+          onOpenDestination: _selectDestination,
+        ),
+        ServiceDirectoryScreen(
+          searchController: _directorySearchController,
+          onOpenDestination: _selectDestination,
+        ),
+        const RegionalPassportDaysScreen(),
+        const TravelCommunityScreen(),
+      ],
+    );
+
+    if (sizeClass == WindowSizeClass.compact) {
+      return Scaffold(
+        body: destinationBody,
+        // Phones: bottom navigation bar.
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _selectedIndex,
+          onDestinationSelected: _selectDestination,
+          destinations: [
+            for (final destination in appDestinations)
+              NavigationDestination(
+                icon: Icon(destination.icon),
+                selectedIcon: Icon(destination.selectedIcon),
+                label: destination.label,
+              ),
+          ],
+        ),
+      );
+    }
+
+    final isLarge = sizeClass == WindowSizeClass.large;
+    return Scaffold(
+      body: SafeArea(
+        child: Row(
+          children: [
+            // Wider screens: side rail with AI button.
+            NavigationRail(
+              selectedIndex: _selectedIndex,
+              onDestinationSelected: _selectDestination,
+              extended: isLarge,
+              labelType: isLarge ? null : NavigationRailLabelType.all,
+              leading: Padding(
+                padding: const EdgeInsets.only(top: 8, bottom: 16),
+                child: isLarge
+                    ? FloatingActionButton.extended(
+                        elevation: 0,
+                        onPressed: () =>
+                            openScreen(context, const AiChatbotScreen()),
+                        icon: const Icon(Icons.smart_toy_outlined),
+                        label: const Text('Ask AI assistant'),
+                      )
+                    : FloatingActionButton(
+                        elevation: 0,
+                        tooltip: 'Ask AI assistant',
+                        onPressed: () =>
+                            openScreen(context, const AiChatbotScreen()),
+                        child: const Icon(Icons.smart_toy_outlined),
+                      ),
+              ),
+              destinations: [
+                for (final destination in appDestinations)
+                  NavigationRailDestination(
+                    icon: Icon(destination.icon),
+                    selectedIcon: Icon(destination.selectedIcon),
+                    label: Text(destination.label),
+                  ),
+              ],
+            ),
+            const VerticalDivider(width: 1),
+            Expanded(child: destinationBody),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// 5. Shared widgets and helpers
+void openScreen(BuildContext context, Widget screen) {
+  Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
+}
+
+void openSettings(BuildContext context) =>
+    openScreen(context, const SettingsPrivacyContactScreen());
+
+List<Widget> topLevelActions(BuildContext context) => [
+  IconButton(
+    tooltip: 'Settings, privacy and contact',
+    icon: const Icon(Icons.settings_outlined),
+    onPressed: () => openSettings(context),
+  ),
+];
+
+void showFeedback(
+  BuildContext context,
+  String message, {
+  SnackBarAction? action,
+}) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message), action: action));
+}
+
+Future<void> copyToClipboard(
+  BuildContext context,
+  String text,
+  String confirmation,
+) async {
+  final messenger = ScaffoldMessenger.of(context);
+  await Clipboard.setData(ClipboardData(text: text));
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(confirmation)));
+}
+
+Future<void> showOfficialLinkDialog(
+  BuildContext context, {
+  required String title,
+  required String url,
+}) {
+  return showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      icon: const Icon(Icons.link),
+      title: Text(title),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Copy this official link and open it in your browser.'),
+          const SizedBox(height: 12),
+          SelectableText(
+            url,
+            style: TextStyle(
+              color: Theme.of(dialogContext).colorScheme.primary,
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(),
+          child: const Text('Close'),
+        ),
+        FilledButton.icon(
+          onPressed: () {
+            Navigator.of(dialogContext).pop();
+            copyToClipboard(context, url, 'Link copied');
+          },
+          icon: const Icon(Icons.copy),
+          label: const Text('Copy link'),
+        ),
+      ],
+    ),
+  );
+}
+
+Future<void> showOfficialContactSheet(BuildContext context) {
+  return showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (sheetContext) => SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Contact the Consulate General',
+              style: Theme.of(sheetContext).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Official decisions and bookings are handled by Consulate staff.',
+            ),
+            const SizedBox(height: 8),
+            const OfficialContactDetails(),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class ReadableWidthList extends StatelessWidget {
+  const ReadableWidthList({
+    super.key,
+    required this.children,
+    this.maxContentWidth = 840,
+  });
+
+  final List<Widget> children;
+  final double maxContentWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    // Limit line length on wide screens.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final minimumGutter = constraints.maxWidth < 600 ? 16.0 : 24.0;
+        final horizontalPadding = math.max(
+          minimumGutter,
+          (constraints.maxWidth - maxContentWidth) / 2,
+        );
+        return ListView(
+          padding: EdgeInsets.fromLTRB(
+            horizontalPadding,
+            16,
+            horizontalPadding,
+            32,
+          ),
+          children: children,
+        );
+      },
+    );
+  }
+}
+
+class SectionHeading extends StatelessWidget {
+  const SectionHeading(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 24, bottom: 8),
+      child: Semantics(
+        header: true,
+        child: Text(text, style: Theme.of(context).textTheme.titleMedium),
+      ),
+    );
+  }
+}
+
+enum NoticeTone { information, caution, success }
+
+// Notice that stays on screen.
+class InfoNotice extends StatelessWidget {
+  const InfoNotice({
+    super.key,
+    required this.message,
+    this.icon = Icons.info_outline,
+    this.tone = NoticeTone.information,
+  });
+
+  final String message;
+  final IconData icon;
+  final NoticeTone tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final (background, foreground) = switch (tone) {
+      NoticeTone.information => (
+        scheme.secondaryContainer,
+        scheme.onSecondaryContainer,
+      ),
+      NoticeTone.caution => (
+        scheme.tertiaryContainer,
+        scheme.onTertiaryContainer,
+      ),
+      NoticeTone.success => (
+        scheme.primaryContainer,
+        scheme.onPrimaryContainer,
+      ),
+    };
+    return Semantics(
+      container: true,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, color: foreground),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  message,
+                  style: Theme.of(context).textTheme.bodyMedium
+                      ?.copyWith(color: foreground),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class FactRow extends StatelessWidget {
+  const FactRow(this.text, {super.key, this.icon = Icons.check_circle_outline});
+
+  final String text;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 20, color: Theme.of(context).colorScheme.primary),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(text, style: Theme.of(context).textTheme.bodyLarge),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class SourceFooter extends StatelessWidget {
+  const SourceFooter({super.key, required this.url});
+
+  final String url;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Source: Consulate General of the Czech Republic in Sydney, checked $sourceCheckedDate.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          TextButton.icon(
+            onPressed: () => showOfficialLinkDialog(
+              context,
+              title: 'Official page',
+              url: url,
+            ),
+            icon: const Icon(Icons.open_in_new),
+            label: const Text('View official page'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class ContainerTransformCard extends StatelessWidget {
+  const ContainerTransformCard({
+    super.key,
+    required this.closedChild,
+    required this.openScreenBuilder,
+    this.borderRadius = 12,
+    this.showOutline = true,
+  });
+
+  final Widget closedChild;
+  final WidgetBuilder openScreenBuilder;
+  final double borderRadius;
+  final bool showOutline;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    // Card grows into the next screen.
+    return OpenContainer<void>(
+      transitionType: ContainerTransitionType.fadeThrough,
+      closedElevation: 0,
+      openElevation: 0,
+      closedColor: scheme.surface,
+      openColor: scheme.surface,
+      middleColor: scheme.surface,
+      closedShape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(borderRadius),
+        side: showOutline
+            ? BorderSide(color: scheme.outlineVariant)
+            : BorderSide.none,
+      ),
+      closedBuilder: (context, _) => closedChild,
+      openBuilder: (context, _) => openScreenBuilder(context),
+    );
+  }
+}
+
+class OfficialContactDetails extends StatelessWidget {
+  const OfficialContactDetails({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    Widget contactTile(IconData icon, String label, String value) => ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(icon),
+      title: Text(label),
+      subtitle: Text(value),
+      trailing: IconButton(
+        tooltip: 'Copy $label',
+        icon: const Icon(Icons.copy),
+        onPressed: () => copyToClipboard(context, value, '$label copied'),
+      ),
+    );
+
+    return Column(
+      children: [
+        contactTile(
+          Icons.badge_outlined,
+          'Consular section',
+          ConsulateContact.consularEmail,
+        ),
+        contactTile(
+          Icons.airplane_ticket_outlined,
+          'Visa section',
+          ConsulateContact.visaEmail,
+        ),
+        contactTile(
+          Icons.mail_outline,
+          'General enquiries',
+          ConsulateContact.generalEmail,
+        ),
+        contactTile(Icons.phone_outlined, 'Phone', ConsulateContact.phone),
+        contactTile(
+          Icons.place_outlined,
+          'Address',
+          ConsulateContact.streetAddress,
+        ),
+        contactTile(
+          Icons.markunread_mailbox_outlined,
+          'Postal address',
+          ConsulateContact.postalAddress,
+        ),
+        contactTile(
+          Icons.emergency_outlined,
+          'Emergency (Czech citizens in an emergency only)',
+          ConsulateContact.emergencyPhone,
+        ),
+      ],
+    );
+  }
+}
+
+// 6. Screens 1 to 10
+// Screen 1: Home Dashboard
+class Announcement {
+  const Announcement(
+    this.title,
+    this.dateLabel,
+    this.icon,
+    this.destinationIndex,
+  );
+
+  final String title;
+  final String dateLabel;
+  final IconData icon;
+  final int destinationIndex;
+}
+
+const List<Announcement> homeAnnouncements = [
+  Announcement(
+    'Passport Days in Perth, 3–5 March 2027',
+    'Posted 8 Dec 2026',
+    Icons.event_available_outlined,
+    DestinationIndex.regional,
+  ),
+  Announcement(
+    'No card payments 28 Dec 2026 – 1 Jan 2027',
+    'Posted 2 Dec 2026',
+    Icons.credit_card_off_outlined,
+    DestinationIndex.information,
+  ),
+  Announcement(
+    'ETIAS is not yet operational: launch expected in 2027',
+    'Posted 15 Nov 2026',
+    Icons.flight_takeoff,
+    DestinationIndex.information,
+  ),
+];
+
+class HomeDashboardScreen extends StatelessWidget {
+  const HomeDashboardScreen({
+    super.key,
+    required this.onSearchServices,
+    required this.onOpenDestination,
+  });
+
+  final ValueChanged<String> onSearchServices;
+  final ValueChanged<int> onOpenDestination;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final isCompact =
+        WindowSizeClass.fromWidth(MediaQuery.sizeOf(context).width) ==
+        WindowSizeClass.compact;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('CzechConnect'),
+        actions: topLevelActions(context),
+      ),
+      floatingActionButton: isCompact
+          ? FloatingActionButton.extended(
+              onPressed: () => openScreen(context, const AiChatbotScreen()),
+              icon: const Icon(Icons.smart_toy_outlined),
+              label: const Text('Ask AI assistant'),
+            )
+          : null,
+      body: ReadableWidthList(
+        maxContentWidth: 960,
+        children: [
+          Text(
+            'Consular information for Czech citizens in Australia, New Zealand and the Pacific',
+            style: textTheme.titleMedium,
+          ),
+          const SizedBox(height: 16),
+          SearchBar(
+            hintText: 'Search services, e.g. passport',
+            leading: const Icon(Icons.search),
+            textInputAction: TextInputAction.search,
+            onSubmitted: onSearchServices,
+          ),
+          const SectionHeading('Announcements'),
+          AnnouncementCarousel(onOpenDestination: onOpenDestination),
+          const SectionHeading('Services'),
+          ServiceShortcutGrid(onOpenDestination: onOpenDestination),
+          const SizedBox(height: 24),
+          const InfoNotice(
+            message:
+                'CzechConnect is a prototype guide. It supplements, and does not replace, '
+                'official procedures of the Consulate General in Sydney.',
+          ),
+          SizedBox(height: isCompact ? 80 : 24),
+        ],
+      ),
+    );
+  }
+}
+
+class AnnouncementCarousel extends StatelessWidget {
+  const AnnouncementCarousel({super.key, required this.onOpenDestination});
+
+  final ValueChanged<int> onOpenDestination;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    // Carousel height grows with text size.
+    final carouselHeight = 96 + MediaQuery.textScalerOf(context).scale(72);
+    return SizedBox(
+      height: carouselHeight,
+      child: CarouselView(
+        itemExtent: 300,
+        shrinkExtent: 200,
+        onTap: (index) =>
+            onOpenDestination(homeAnnouncements[index].destinationIndex),
+        children: [
+          for (final announcement in homeAnnouncements)
+            ColoredBox(
+              color: theme.colorScheme.secondaryContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Icon(
+                      announcement.icon,
+                      color: theme.colorScheme.onSecondaryContainer,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      announcement.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        color: theme.colorScheme.onSecondaryContainer,
+                      ),
+                    ),
+                    Text(
+                      announcement.dateLabel,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSecondaryContainer,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class ServiceShortcutGrid extends StatelessWidget {
+  const ServiceShortcutGrid({super.key, required this.onOpenDestination});
+
+  final ValueChanged<int> onOpenDestination;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth >= 720 ? 4 : 2;
+        const spacing = 12.0;
+        final tileWidth =
+            (constraints.maxWidth - spacing * (columns - 1)) / columns;
+        // Wrap lets cards grow with text.
+        return Wrap(
+          spacing: spacing,
+          runSpacing: spacing,
+          children: [
+            SizedBox(
+              width: tileWidth,
+              child: ContainerTransformCard(
+                closedChild: const ShortcutTileContent(
+                  icon: Icons.badge_outlined,
+                  title: 'Passport services',
+                  subtitle: 'Requirements and checklist',
+                ),
+                openScreenBuilder: (_) => const ServiceInformationScreen(
+                  service: ConsularServices.passport,
+                ),
+              ),
+            ),
+            SizedBox(
+              width: tileWidth,
+              child: ContainerTransformCard(
+                closedChild: const ShortcutTileContent(
+                  icon: Icons.airplane_ticket_outlined,
+                  title: 'Visa guidance',
+                  subtitle: 'Categories and appointments',
+                ),
+                openScreenBuilder: (_) => const VisaGuidanceScreen(),
+              ),
+            ),
+            SizedBox(
+              width: tileWidth,
+              child: DestinationShortcutCard(
+                onTap: () => onOpenDestination(DestinationIndex.regional),
+                child: const ShortcutTileContent(
+                  icon: Icons.location_on_outlined,
+                  title: 'Regional Passport Days',
+                  subtitle: 'Apply outside Sydney',
+                ),
+              ),
+            ),
+            SizedBox(
+              width: tileWidth,
+              child: DestinationShortcutCard(
+                onTap: () => onOpenDestination(DestinationIndex.information),
+                child: const ShortcutTileContent(
+                  icon: Icons.public,
+                  title: 'Travel and community',
+                  subtitle: 'ETIAS, notices, events',
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class DestinationShortcutCard extends StatelessWidget {
+  const DestinationShortcutCard({
+    super.key,
+    required this.onTap,
+    required this.child,
+  });
+
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card.outlined(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(onTap: onTap, child: child),
+    );
+  }
+}
+
+class ShortcutTileContent extends StatelessWidget {
+  const ShortcutTileContent({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 128),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 28, color: theme.colorScheme.primary),
+            const SizedBox(height: 12),
+            Text(title, style: theme.textTheme.titleSmall),
+            const SizedBox(height: 4),
+            Text(
+              subtitle,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// Screen 2: Service Directory
+class ServiceDirectoryScreen extends StatefulWidget {
+  const ServiceDirectoryScreen({
+    super.key,
+    required this.searchController,
+    required this.onOpenDestination,
+  });
+
+  final TextEditingController searchController;
+  final ValueChanged<int> onOpenDestination;
+
+  @override
+  State<ServiceDirectoryScreen> createState() => _ServiceDirectoryScreenState();
+}
+
+class _ServiceDirectoryScreenState extends State<ServiceDirectoryScreen> {
+  String _selectedServiceId = ConsularServices.passport.id;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.searchController.addListener(_onSearchChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.searchController.removeListener(_onSearchChanged);
+    super.dispose();
+  }
+
+  void _onSearchChanged() => setState(() {});
+
+  List<DirectoryEntry> get _visibleEntries {
+    final query = widget.searchController.text.trim();
+    if (query.isEmpty) return directoryEntries;
+    return directoryEntries.where((entry) => entry.matches(query)).toList();
+  }
+
+  void _openNonServiceEntry(DirectoryEntry entry) {
+    switch (entry.target) {
+      case DirectoryTarget.regionalPassportDays:
+        widget.onOpenDestination(DestinationIndex.regional);
+      case DirectoryTarget.travelAndCommunity:
+        widget.onOpenDestination(DestinationIndex.information);
+      case DirectoryTarget.visaGuidance:
+        openScreen(context, const VisaGuidanceScreen());
+      case DirectoryTarget.serviceInformation:
+        break;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Service directory'),
+        actions: topLevelActions(context),
+      ),
+      // Wide screens show list and details.
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth >= 840) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: 360,
+                  child: _buildDirectoryList(isListDetail: true),
+                ),
+                const VerticalDivider(width: 1),
+                Expanded(
+                  child: ServiceInformationScreen(
+                    key: ValueKey(_selectedServiceId),
+                    service: ConsularServices.byId(_selectedServiceId),
+                    isEmbeddedInListDetail: true,
+                  ),
+                ),
+              ],
+            );
+          }
+          return _buildDirectoryList(isListDetail: false);
+        },
+      ),
+    );
+  }
+
+  Widget _buildDirectoryList({required bool isListDetail}) {
+    final entries = _visibleEntries;
+    final children = <Widget>[
+      SearchBar(
+        controller: widget.searchController,
+        hintText: 'Search services',
+        leading: const Icon(Icons.search),
+        trailing: [
+          if (widget.searchController.text.isNotEmpty)
+            IconButton(
+              tooltip: 'Clear search',
+              icon: const Icon(Icons.close),
+              onPressed: widget.searchController.clear,
+            ),
+        ],
+      ),
+      if (entries.isEmpty) ...[
+        const SizedBox(height: 24),
+        const InfoNotice(
+          message: 'No matching services. Try another word, or ask the AI assistant.',
+        ),
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            onPressed: () => openScreen(context, const AiChatbotScreen()),
+            icon: const Icon(Icons.smart_toy_outlined),
+            label: const Text('Ask AI assistant'),
+          ),
+        ),
+      ],
+      for (final category in ServiceCategory.values)
+        if (entries.any((entry) => entry.category == category)) ...[
+          SectionHeading(category.label),
+          for (final entry in entries.where(
+            (entry) => entry.category == category,
+          ))
+            _buildEntryTile(entry, isListDetail: isListDetail),
+        ],
+    ];
+
+    if (isListDetail) {
+      return ListView(padding: const EdgeInsets.all(16), children: children);
+    }
+    return ReadableWidthList(maxContentWidth: 720, children: children);
+  }
+
+  Widget _buildEntryTile(DirectoryEntry entry, {required bool isListDetail}) {
+    ListTile tile({VoidCallback? onTap, bool selected = false}) => ListTile(
+      leading: Icon(entry.icon),
+      title: Text(entry.title),
+      subtitle: Text(
+        entry.subtitle,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      trailing: const Icon(Icons.chevron_right),
+      selected: selected,
+      onTap: onTap,
+    );
+
+    if (entry.target != DirectoryTarget.serviceInformation) {
+      return tile(onTap: () => _openNonServiceEntry(entry));
+    }
+    if (isListDetail) {
+      return tile(
+        selected: entry.serviceId == _selectedServiceId,
+        onTap: () => setState(() => _selectedServiceId = entry.serviceId!),
+      );
+    }
+    return ContainerTransformCard(
+      showOutline: false,
+      borderRadius: 0,
+      closedChild: tile(),
+      openScreenBuilder: (_) => ServiceInformationScreen(
+        service: ConsularServices.byId(entry.serviceId!),
+      ),
+    );
+  }
+}
+
+// Screen 3: Service Information
+class ServiceInformationScreen extends StatelessWidget {
+  const ServiceInformationScreen({
+    super.key,
+    required this.service,
+    this.isEmbeddedInListDetail = false,
+  });
+
+  final ConsularService service;
+  final bool isEmbeddedInListDetail;
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 3,
+      child: Scaffold(
+        appBar: AppBar(
+          automaticallyImplyLeading: !isEmbeddedInListDetail,
+          title: Text(service.title),
+          bottom: const TabBar(
+            tabs: [
+              Tab(text: 'Overview'),
+              Tab(text: 'Requirements'),
+              Tab(text: 'Contact'),
+            ],
+          ),
+        ),
+        body: TabBarView(
+          children: [
+            _ServiceOverviewTab(service: service),
+            _ServiceRequirementsTab(service: service),
+            _ServiceContactTab(service: service),
+          ],
+        ),
+        bottomNavigationBar: _ServiceActionBar(service: service),
+      ),
+    );
+  }
+}
+
+class _ServiceOverviewTab extends StatelessWidget {
+  const _ServiceOverviewTab({required this.service});
+
+  final ConsularService service;
+
+  @override
+  Widget build(BuildContext context) {
+    return ReadableWidthList(
+      maxContentWidth: 720,
+      children: [
+        Text(service.overview, style: Theme.of(context).textTheme.bodyLarge),
+        const SizedBox(height: 16),
+        const InfoNotice(
+          icon: Icons.gavel_outlined,
+          message:
+              'Guidance only. The Consulate makes all official decisions and '
+              'may require more than is listed here.',
+        ),
+        if (service.temporaryNotice != null) ...[
+          const SizedBox(height: 12),
+          InfoNotice(
+            icon: Icons.warning_amber_outlined,
+            tone: NoticeTone.caution,
+            message: service.temporaryNotice!,
+          ),
+        ],
+        const SectionHeading('Key points'),
+        for (final point in service.keyPoints) FactRow(point),
+        SourceFooter(url: service.sourceUrl),
+      ],
+    );
+  }
+}
+
+class _ServiceRequirementsTab extends StatelessWidget {
+  const _ServiceRequirementsTab({required this.service});
+
+  final ConsularService service;
+
+  @override
+  Widget build(BuildContext context) {
+    if (service.documentNotes.isEmpty) {
+      return ReadableWidthList(
+        maxContentWidth: 720,
+        children: [
+          const InfoNotice(
+            message:
+                'Requirements for this service depend on your circumstances. '
+                'Read the official page or email the Consulate.',
+          ),
+          SourceFooter(url: service.sourceUrl),
+        ],
+      );
+    }
+    return ReadableWidthList(
+      maxContentWidth: 720,
+      children: [
+        const SectionHeading('Documents to show'),
+        for (final note in service.documentNotes)
+          FactRow(note, icon: Icons.description_outlined),
+        const SectionHeading('Steps'),
+        for (final (index, step) in service.steps.indexed)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CircleAvatar(radius: 14, child: Text('${index + 1}')),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    step,
+                    style: Theme.of(context).textTheme.bodyLarge,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        SourceFooter(url: service.sourceUrl),
+      ],
+    );
+  }
+}
+
+class _ServiceContactTab extends StatelessWidget {
+  const _ServiceContactTab({required this.service});
+
+  final ConsularService service;
+
+  @override
+  Widget build(BuildContext context) {
+    return ReadableWidthList(
+      maxContentWidth: 720,
+      children: [
+        const SectionHeading('Ask the Consulate'),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.mail_outline),
+          title: const Text('Email'),
+          subtitle: Text(service.contactEmail),
+          trailing: IconButton(
+            tooltip: 'Copy email address',
+            icon: const Icon(Icons.copy),
+            onPressed: () => copyToClipboard(
+              context,
+              service.contactEmail,
+              'Email address copied',
+            ),
+          ),
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.phone_outlined),
+          title: const Text('Phone'),
+          subtitle: const Text(ConsulateContact.phone),
+          trailing: IconButton(
+            tooltip: 'Copy phone number',
+            icon: const Icon(Icons.copy),
+            onPressed: () => copyToClipboard(
+              context,
+              ConsulateContact.phone,
+              'Phone number copied',
+            ),
+          ),
+        ),
+        if (service.collectionOptions.isNotEmpty) ...[
+          const SectionHeading('Collecting your passport'),
+          for (final option in service.collectionOptions)
+            FactRow(option, icon: Icons.inventory_2_outlined),
+        ],
+        const SizedBox(height: 16),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            onPressed: () => showOfficialContactSheet(context),
+            icon: const Icon(Icons.contact_support_outlined),
+            label: const Text('All contact options'),
+          ),
+        ),
+        const SourceFooter(url: OfficialUrls.contacts),
+      ],
+    );
+  }
+}
+
+class _ServiceActionBar extends StatelessWidget {
+  const _ServiceActionBar({required this.service});
+
+  final ConsularService service;
+
+  @override
+  Widget build(BuildContext context) {
+    final askAssistant = OutlinedButton.icon(
+      onPressed: () =>
+          openScreen(context, AiChatbotScreen(topic: service.title)),
+      icon: const Icon(Icons.smart_toy_outlined),
+      label: const Text('Ask AI'),
+    );
+    return Material(
+      color: Theme.of(context).colorScheme.surfaceContainer,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Row(
+            children: [
+              if (service.hasChecklist) ...[
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () =>
+                        openScreen(context, const DocumentChecklistScreen()),
+                    icon: const Icon(Icons.checklist),
+                    label: const Text('Open checklist'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+              ],
+              Expanded(child: askAssistant),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// Screen 4: Document Checklist
+class DocumentChecklistScreen extends StatelessWidget {
+  const DocumentChecklistScreen({super.key});
+
+  Future<void> _confirmClear(BuildContext context, AppState appState) async {
+    // Confirm before clearing all ticks.
+    final shouldClear = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Clear the checklist?'),
+        content: const Text(
+          'All ticks will be removed. You can undo this straight away.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Clear'),
+          ),
+        ],
+      ),
+    );
+    if (shouldClear != true || !context.mounted) return;
+
+    final previousProgress = appState.completedChecklistItems;
+    appState.replaceChecklist({});
+    showFeedback(
+      context,
+      'Checklist cleared',
+      action: SnackBarAction(
+        label: 'Undo',
+        onPressed: () => appState.replaceChecklist(previousProgress),
+      ),
+    );
+  }
+
+  void _onItemChanged(
+    BuildContext context,
+    AppState appState,
+    ChecklistItem item,
+    bool complete,
+  ) {
+    appState.setChecklistItem(item.id, complete: complete);
+    final allComplete = passportChecklistItems.every(
+      (entry) => appState.isChecklistItemComplete(entry.id),
+    );
+    if (complete && allComplete) {
+      showFeedback(
+        context,
+        'All items ready. Next step: contact the Consulate.',
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final appState = AppStateScope.of(context);
+    final completedCount = passportChecklistItems
+        .where((item) => appState.isChecklistItemComplete(item.id))
+        .length;
+    final missingItems = passportChecklistItems
+        .where((item) => !appState.isChecklistItemComplete(item.id))
+        .toList();
+    final theme = Theme.of(context);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Passport checklist'),
+        actions: [
+          IconButton(
+            tooltip: 'Clear checklist',
+            icon: const Icon(Icons.restart_alt),
+            onPressed: completedCount == 0
+                ? null
+                : () => _confirmClear(context, appState),
+          ),
+        ],
+      ),
+      body: ReadableWidthList(
+        maxContentWidth: 720,
+        children: [
+          Text(
+            '$completedCount of ${passportChecklistItems.length} ready',
+            style: theme.textTheme.titleLarge,
+          ),
+          const SizedBox(height: 8),
+          LinearProgressIndicator(
+            value: completedCount / passportChecklistItems.length,
+            semanticsLabel: 'Checklist progress',
+            semanticsValue:
+                '$completedCount of ${passportChecklistItems.length} items ready',
+          ),
+          const SizedBox(height: 16),
+          const InfoNotice(
+            message:
+                'Prepared from the official passport page. Your ticks are kept while '
+                'the app is open. Always confirm with the Consulate before travelling.',
+          ),
+          const SectionHeading('Your preparation'),
+          for (final item in passportChecklistItems)
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              value: appState.isChecklistItemComplete(item.id),
+              onChanged: (value) =>
+                  _onItemChanged(context, appState, item, value ?? false),
+              title: Text(item.title),
+              subtitle: Text(item.detail),
+            ),
+          const SectionHeading('Review'),
+          if (missingItems.isEmpty) ...[
+            const InfoNotice(
+              tone: NoticeTone.success,
+              icon: Icons.task_alt,
+              message:
+                  'Everything on your list is ready. Next: email the consular section '
+                  'or register for a Passport Day.',
+            ),
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FilledButton.icon(
+                onPressed: () => showOfficialContactSheet(context),
+                icon: const Icon(Icons.contact_mail_outlined),
+                label: const Text('Contact the Consulate'),
+              ),
+            ),
+          ] else ...[
+            InfoNotice(
+              tone: NoticeTone.caution,
+              icon: Icons.pending_actions_outlined,
+              message:
+                  '${missingItems.length} ${missingItems.length == 1 ? 'item is' : 'items are'} still missing:',
+            ),
+            const SizedBox(height: 8),
+            for (final item in missingItems)
+              FactRow(item.title, icon: Icons.radio_button_unchecked),
+          ],
+          const SizedBox(height: 16),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => Navigator.of(context).pop(),
+              icon: const Icon(Icons.arrow_back),
+              label: const Text('Back to requirements'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// Screen 5: Visa Guidance
+class VisaGuidanceScreen extends StatefulWidget {
+  const VisaGuidanceScreen({super.key});
+
+  @override
+  State<VisaGuidanceScreen> createState() => _VisaGuidanceScreenState();
+}
+
+class _VisaGuidanceScreenState extends State<VisaGuidanceScreen> {
+  VisaCategory _selectedCategory = VisaCategory.schengenShortStay;
+
+  String _buildRequestTemplate(VisaGuidance guidance) {
+    final lines = [
+      'Subject: Visa appointment request – ${guidance.category.label}',
+      '',
+      'Dear Visa Section,',
+      '',
+      'I would like to request an appointment to lodge an application (${guidance.category.label}).',
+      '',
+      for (final item in guidance.requestEmailItems) '$item: [add here]',
+      '',
+      'Kind regards,',
+      '[Your name]',
+    ];
+    return lines.join('\n');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final guidance = visaGuidanceByCategory[_selectedCategory]!;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Visa guidance')),
+      body: ReadableWidthList(
+        maxContentWidth: 720,
+        children: [
+          const Text(
+            'Choose a category to see what to prepare before contacting the visa section.',
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final category in VisaCategory.values)
+                ChoiceChip(
+                  avatar: Icon(category.icon),
+                  label: Text(category.label),
+                  selected: category == _selectedCategory,
+                  onSelected: (_) =>
+                      setState(() => _selectedCategory = category),
+                ),
+            ],
+          ),
+          const SectionHeading('About this category'),
+          Text(guidance.summary, style: Theme.of(context).textTheme.bodyLarge),
+          const SectionHeading('Requirements'),
+          for (final requirement in guidance.requirements) FactRow(requirement),
+          const SectionHeading('Prepare your appointment request'),
+          const FactRow(
+            'Visa appointments: Mondays 9:00–11:30, by appointment only.',
+            icon: Icons.schedule,
+          ),
+          const FactRow(
+            'Email ${ConsulateContact.visaEmail}. Send everything in one email.',
+            icon: Icons.mail_outline,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Your request must include:',
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          for (final item in guidance.requestEmailItems)
+            FactRow(item, icon: Icons.subdirectory_arrow_right),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                onPressed: () => copyToClipboard(
+                  context,
+                  _buildRequestTemplate(guidance),
+                  'Template copied. Paste it into your own email app.',
+                ),
+                icon: const Icon(Icons.copy),
+                label: const Text('Copy email template'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => copyToClipboard(
+                  context,
+                  ConsulateContact.visaEmail,
+                  'Visa email copied',
+                ),
+                icon: const Icon(Icons.alternate_email),
+                label: const Text('Copy visa email'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          const InfoNotice(
+            tone: NoticeTone.caution,
+            icon: Icons.gavel_outlined,
+            message:
+                'CzechConnect does not book appointments or decide visa applications. '
+                'The visa section replies to confirm a time or ask for more information.',
+          ),
+          SourceFooter(url: guidance.sourceUrl),
+        ],
+      ),
+    );
+  }
+}
+
+// Screen 6: Regional Passport Days
+class RegionalPassportDaysScreen extends StatefulWidget {
+  const RegionalPassportDaysScreen({super.key});
+
+  @override
+  State<RegionalPassportDaysScreen> createState() =>
+      _RegionalPassportDaysScreenState();
+}
+
+class _RegionalPassportDaysScreenState
+    extends State<RegionalPassportDaysScreen> {
+  String _selectedVisitId = regionalVisits.first.id;
+
+  RegionalVisit get _selectedVisit =>
+      regionalVisits.firstWhere((visit) => visit.id == _selectedVisitId);
+
+  @override
+  Widget build(BuildContext context) {
+    const introduction = [
+      Text(
+        'A consular officer travels with a mobile passport station so citizens '
+        'can apply without going to Sydney.',
+      ),
+      SizedBox(height: 12),
+      InfoNotice(
+        message:
+            'Dates are copied from Consulate announcements (checked $sourceCheckedDate). '
+            'Locations without a date have no confirmed visit.',
+      ),
+    ];
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Regional Passport Days'),
+        actions: topLevelActions(context),
+      ),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final isListDetail = constraints.maxWidth >= 840;
+          final visitCards = [
+            for (final visit in regionalVisits)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: RegionalVisitCard(
+                  visit: visit,
+                  isSelected: visit.id == _selectedVisitId,
+                  showDetailsInline: !isListDetail,
+                  onSelect: () => setState(() => _selectedVisitId = visit.id),
+                ),
+              ),
+          ];
+          final otherLocationHint = Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              'Live somewhere else, such as Townsville? Choose "Other regional location" in the interest form.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          );
+
+          if (!isListDetail) {
+            return ReadableWidthList(
+              maxContentWidth: 720,
+              children: [
+                ...introduction,
+                const SectionHeading('Locations'),
+                ...visitCards,
+                otherLocationHint,
+              ],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                width: 380,
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    ...introduction,
+                    const SectionHeading('Locations'),
+                    ...visitCards,
+                    otherLocationHint,
+                  ],
+                ),
+              ),
+              const VerticalDivider(width: 1),
+              Expanded(
+                child: ReadableWidthList(
+                  maxContentWidth: 640,
+                  children: [
+                    Text(
+                      _selectedVisit.location,
+                      style: Theme.of(context).textTheme.headlineSmall,
+                    ),
+                    const SizedBox(height: 16),
+                    RegionalVisitDetails(visit: _selectedVisit),
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class RegionalVisitCard extends StatelessWidget {
+  const RegionalVisitCard({
+    super.key,
+    required this.visit,
+    required this.isSelected,
+    required this.showDetailsInline,
+    required this.onSelect,
+  });
+
+  final RegionalVisit visit;
+  final bool isSelected;
+  final bool showDetailsInline;
+  final VoidCallback onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card.outlined(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      color: isSelected ? theme.colorScheme.secondaryContainer : null,
+      child: InkWell(
+        onTap: onSelect,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            alignment: Alignment.topCenter,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.location_on_outlined,
+                      color: theme.colorScheme.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        visit.location,
+                        style: theme.textTheme.titleMedium,
+                      ),
+                    ),
+                  ],
+                ),
+                if (visit.dateLabel != null) ...[
+                  const SizedBox(height: 8),
+                  Text(visit.dateLabel!, style: theme.textTheme.bodyLarge),
+                ],
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    Icon(
+                      visit.status.icon,
+                      size: 18,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        visit.announcedLabel == null
+                            ? visit.status.label
+                            : '${visit.status.label} · ${visit.announcedLabel}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (showDetailsInline && isSelected) ...[
+                  const Divider(height: 24),
+                  RegionalVisitDetails(visit: visit),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class RegionalVisitDetails extends StatelessWidget {
+  const RegionalVisitDetails({super.key, required this.visit});
+
+  final RegionalVisit visit;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final detail in visit.details)
+          FactRow(detail, icon: Icons.info_outline),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          children: [
+            FilledButton.icon(
+              onPressed: () => openScreen(
+                context,
+                ExpressionOfInterestScreen(
+                  initialLocation: visit.interestLocation,
+                ),
+              ),
+              icon: const Icon(Icons.how_to_reg_outlined),
+              label: const Text('Register interest'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => showOfficialLinkDialog(
+                context,
+                title: 'Official notice',
+                url: visit.sourceUrl,
+              ),
+              icon: const Icon(Icons.open_in_new),
+              label: const Text('Official notice'),
+            ),
+            if (visit.officialFormUrl != null)
+              TextButton.icon(
+                onPressed: () => showOfficialLinkDialog(
+                  context,
+                  title: 'Consulate\'s official interest form',
+                  url: visit.officialFormUrl!,
+                ),
+                icon: const Icon(Icons.assignment_outlined),
+                label: const Text('Official form'),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+// Screen 7: Expression of Interest
+enum RequestedPassportService {
+  newApplication('New passport application'),
+  collection('Collect a passport applied for in Sydney');
+
+  const RequestedPassportService(this.label);
+  final String label;
+}
+
+class ExpressionOfInterestScreen extends StatefulWidget {
+  const ExpressionOfInterestScreen({super.key, this.initialLocation});
+
+  final String? initialLocation;
+
+  @override
+  State<ExpressionOfInterestScreen> createState() =>
+      _ExpressionOfInterestScreenState();
+}
+
+class _ExpressionOfInterestScreenState
+    extends State<ExpressionOfInterestScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _otherLocationController = TextEditingController();
+  late String? _location = widget.initialLocation;
+  RequestedPassportService _requestedService =
+      RequestedPassportService.newApplication;
+
+  // Consent starts unticked.
+  bool _consentGiven = false;
+  bool _showLocationError = false;
+  bool _isSubmitted = false;
+
+  static final RegExp _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _emailController.dispose();
+    _otherLocationController.dispose();
+    super.dispose();
+  }
+
+  bool get _isOtherLocation => _location == 'Other regional location';
+
+  String get _locationSummary => _isOtherLocation
+      ? _otherLocationController.text.trim()
+      : (_location ?? '');
+
+  Future<void> _reviewAndSubmit() async {
+    final isFormValid = _formKey.currentState!.validate();
+    setState(() => _showLocationError = _location == null);
+    if (!isFormValid || _location == null) return;
+
+    // Review details before confirming.
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Check your details'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Name: ${_nameController.text.trim()}'),
+            Text('Email: ${_emailController.text.trim()}'),
+            Text('Location: $_locationSummary'),
+            Text('Service: ${_requestedService.label}'),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Edit'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Submit'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _isSubmitted = true);
+    // Simulated: nothing is sent or stored.
+    showFeedback(context, 'Interest recorded (simulated)');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Express interest')),
+      body: _isSubmitted ? _buildConfirmation(context) : _buildForm(context),
+    );
+  }
+
+  Widget _buildForm(BuildContext context) {
+    final theme = Theme.of(context);
+    return Form(
+      key: _formKey,
+      child: ReadableWidthList(
+        maxContentWidth: 640,
+        children: [
+          Text(
+            'Tell the Consulate you would like a Passport Day near you. '
+            'This helps them assess demand for regional visits.',
+            style: theme.textTheme.bodyLarge,
+          ),
+          const SizedBox(height: 12),
+          const InfoNotice(
+            tone: NoticeTone.caution,
+            icon: Icons.science_outlined,
+            message:
+                'Prototype: submitting is simulated. Nothing is sent to the Consulate. '
+                'An expression of interest is not an appointment and does not guarantee a visit.',
+          ),
+          const SectionHeading('Preferred location'),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final location in interestLocations)
+                ChoiceChip(
+                  label: Text(location),
+                  selected: _location == location,
+                  onSelected: (_) => setState(() {
+                    _location = location;
+                    _showLocationError = false;
+                  }),
+                ),
+            ],
+          ),
+          if (_showLocationError)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                'Choose a location',
+                style: TextStyle(color: theme.colorScheme.error),
+              ),
+            ),
+          if (_isOtherLocation) ...[
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _otherLocationController,
+              decoration: const InputDecoration(
+                labelText: 'Town or city',
+                hintText: 'e.g. Townsville',
+              ),
+              textCapitalization: TextCapitalization.words,
+              validator: (value) =>
+                  _isOtherLocation && (value == null || value.trim().isEmpty)
+                  ? 'Enter your town or city'
+                  : null,
+            ),
+          ],
+          const SectionHeading('Service needed'),
+          SegmentedButton<RequestedPassportService>(
+            segments: const [
+              ButtonSegment(
+                value: RequestedPassportService.newApplication,
+                label: Text('Apply'),
+                icon: Icon(Icons.badge_outlined),
+              ),
+              ButtonSegment(
+                value: RequestedPassportService.collection,
+                label: Text('Collect'),
+                icon: Icon(Icons.inventory_2_outlined),
+              ),
+            ],
+            selected: {_requestedService},
+            onSelectionChanged: (selection) =>
+                setState(() => _requestedService = selection.first),
+          ),
+          const SizedBox(height: 4),
+          Text(_requestedService.label, style: theme.textTheme.bodySmall),
+          const SectionHeading('Your contact details'),
+          TextFormField(
+            controller: _nameController,
+            decoration: const InputDecoration(labelText: 'Full name'),
+            textCapitalization: TextCapitalization.words,
+            autofillHints: const [AutofillHints.name],
+            validator: (value) => (value == null || value.trim().isEmpty)
+                ? 'Enter your name'
+                : null,
+          ),
+          const SizedBox(height: 16),
+          TextFormField(
+            controller: _emailController,
+            decoration: const InputDecoration(labelText: 'Email'),
+            keyboardType: TextInputType.emailAddress,
+            autofillHints: const [AutofillHints.email],
+            validator: (value) => _emailPattern.hasMatch(value?.trim() ?? '')
+                ? null
+                : 'Enter a valid email address',
+          ),
+          const SectionHeading('Privacy notice'),
+          const FactRow(
+            'Why: to show the Consulate how many people want a visit in each location.',
+            icon: Icons.help_outline,
+          ),
+          const FactRow(
+            'What: name, email, location and service. Never passport or ID numbers.',
+            icon: Icons.list_alt,
+          ),
+          const FactRow(
+            'Who (proposed): authorised Consulate staff only.',
+            icon: Icons.lock_outline,
+          ),
+          const FactRow(
+            'How long (proposed): deleted 90 days after the visit decision.',
+            icon: Icons.auto_delete_outlined,
+          ),
+          const FactRow(
+            'Optional: you can contact the Consulate directly instead.',
+            icon: Icons.contact_mail_outlined,
+          ),
+          const SizedBox(height: 8),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            value: _consentGiven,
+            onChanged: (value) =>
+                setState(() => _consentGiven = value ?? false),
+            title: const Text(
+              'I agree to these details being used only to assess demand for a regional visit.',
+            ),
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                onPressed: _consentGiven ? _reviewAndSubmit : null,
+                icon: const Icon(Icons.send_outlined),
+                label: const Text('Review and submit'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => showOfficialContactSheet(context),
+                icon: const Icon(Icons.contact_mail_outlined),
+                label: const Text('Contact the Consulate instead'),
+              ),
+            ],
+          ),
+          if (!_consentGiven)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                'Tick the consent box to submit.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildConfirmation(BuildContext context) {
+    final theme = Theme.of(context);
+    return ReadableWidthList(
+      maxContentWidth: 640,
+      children: [
+        Icon(
+          Icons.check_circle_outline,
+          size: 64,
+          color: theme.colorScheme.primary,
+        ),
+        const SizedBox(height: 16),
+        Text(
+          'Interest recorded (simulated)',
+          style: theme.textTheme.headlineSmall,
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 8),
+        Text(
+          '$_locationSummary · ${_requestedService.label}',
+          style: theme.textTheme.bodyLarge,
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 24),
+        const InfoNotice(
+          tone: NoticeTone.caution,
+          message:
+              'In this prototype your details were not sent or stored. In the proposed '
+              'service, the Consulate would review demand and publish any visit; you would '
+              'then book a timeslot. This is not an appointment or a guaranteed visit.',
+        ),
+        if (_location == 'Perth') ...[
+          const SizedBox(height: 12),
+          const InfoNotice(
+            message: 'For the published Perth visit, use the Consulate\'s official form to register.',
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => showOfficialLinkDialog(
+                context,
+                title: 'Consulate\'s official interest form',
+                url: OfficialUrls.perthInterestForm,
+              ),
+              icon: const Icon(Icons.assignment_outlined),
+              label: const Text('Official Perth form'),
+            ),
+          ),
+        ],
+        const SizedBox(height: 24),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Back to Passport Days'),
+        ),
+      ],
+    );
+  }
+}
+
+// Screen 8: Travel and Community
+class TravelCommunityScreen extends StatelessWidget {
+  const TravelCommunityScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Travel and community'),
+          actions: topLevelActions(context),
+          bottom: const TabBar(
+            tabs: [
+              Tab(text: 'Travel notices'),
+              Tab(text: 'Community'),
+            ],
+          ),
+        ),
+        body: const TabBarView(
+          children: [
+            PublishedNoticeList(notices: travelNotices),
+            PublishedNoticeList(notices: communityNotices),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class PublishedNoticeList extends StatelessWidget {
+  const PublishedNoticeList({super.key, required this.notices});
+
+  final List<PublishedNotice> notices;
+
+  @override
+  Widget build(BuildContext context) {
+    return ReadableWidthList(
+      maxContentWidth: 720,
+      children: [
+        const InfoNotice(
+          message:
+              'Headlines and dates are copied from the Consulate website '
+              '(checked $sourceCheckedDate). Open the official post for full details.',
+        ),
+        const SizedBox(height: 12),
+        for (final notice in notices)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Card.outlined(
+              margin: EdgeInsets.zero,
+              clipBehavior: Clip.antiAlias,
+              child: ListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                leading: Icon(notice.icon),
+                title: Text(notice.title),
+                subtitle: Text(
+                  '${notice.dateLabel}\n${notice.summary}',
+                  maxLines: 4,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                isThreeLine: true,
+                trailing: const Icon(Icons.open_in_new),
+                onTap: () => showOfficialLinkDialog(
+                  context,
+                  title: notice.title,
+                  url: notice.sourceUrl,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+// Screen 9: AI Chatbot
+class ChatMessage {
+  const ChatMessage({
+    required this.text,
+    required this.isFromUser,
+    this.sources = const [],
+    this.needsOfficialContact = false,
+    this.removedPersonalDetails = false,
+    this.isError = false,
+  });
+
+  final String text;
+  final bool isFromUser;
+  final List<String> sources;
+  final bool needsOfficialContact;
+  final bool removedPersonalDetails;
+  final bool isError;
+}
+
+const List<String> suggestedChatQuestions = [
+  'What do I need to renew my Czech passport?',
+  'Can I apply for a passport outside Sydney?',
+  'Do Australians need a visa for a short trip to Czechia?',
+  'Can you guarantee my passport is ready before my trip?',
+];
+
+class AiChatbotScreen extends StatefulWidget {
+  const AiChatbotScreen({super.key, this.topic});
+
+  final String? topic;
+
+  @override
+  State<AiChatbotScreen> createState() => _AiChatbotScreenState();
+}
+
+class _AiChatbotScreenState extends State<AiChatbotScreen> {
+  final List<ChatMessage> _messages = [];
+  final TextEditingController _questionController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
+  final ChatbotClient _chatbotClient = ChatbotClient();
+  bool _isWaitingForReply = false;
+
+  @override
+  void dispose() {
+    _questionController.dispose();
+    _scrollController.dispose();
+    _chatbotClient.close();
+    super.dispose();
+  }
+
+  Future<void> _sendQuestion(String rawQuestion) async {
+    final question = rawQuestion.trim();
+    if (question.isEmpty || _isWaitingForReply) return;
+
+    // Block personal details before sending.
+    if (SensitiveDataDetector.containsSensitiveData(question)) {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          icon: const Icon(Icons.privacy_tip_outlined),
+          title: const Text('Remove personal details'),
+          content: const Text(
+            'Your question looks like it contains an email address, phone number, '
+            'or passport or ID number. The assistant only needs a general question, '
+            'so please remove these details.',
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Edit my question'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
+    final history = List<ChatMessage>.of(_messages);
+    setState(() {
+      _messages.add(ChatMessage(text: question, isFromUser: true));
+      _isWaitingForReply = true;
+    });
+    _questionController.clear();
+    _scrollToLatest();
+
+    ChatMessage reply;
+    try {
+      final answer = await _chatbotClient.ask(
+        question: question,
+        history: history,
+        topic: widget.topic,
+      );
+      reply = ChatMessage(
+        text: answer.answer,
+        isFromUser: false,
+        sources: answer.sources,
+        needsOfficialContact: answer.needsOfficialContact,
+        removedPersonalDetails: answer.removedPersonalDetails,
+      );
+    } on ChatbotException catch (error) {
+      // On error, show official contact.
+      reply = ChatMessage(
+        text: error.message,
+        isFromUser: false,
+        isError: true,
+        needsOfficialContact: true,
+      );
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _messages.add(reply);
+      _isWaitingForReply = false;
+    });
+    _scrollToLatest();
+  }
+
+  void _scrollToLatest() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scrollController.hasClients) return;
+      _scrollController.animateTo(
+        _scrollController.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('AI assistant'),
+        actions: [
+          IconButton(
+            tooltip: 'Contact the Consulate',
+            icon: const Icon(Icons.support_agent),
+            onPressed: () => showOfficialContactSheet(context),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 840),
+            child: Column(
+              children: [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 12, 16, 8),
+                  child: InfoNotice(
+                    tone: NoticeTone.caution,
+                    icon: Icons.smart_toy_outlined,
+                    message:
+                        'You are chatting with an AI, not Consulate staff. Answers are general '
+                        'guidance and may be wrong. Do not enter passport numbers, ID numbers or '
+                        'other personal details.',
+                  ),
+                ),
+                if (widget.topic != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Topic: ${widget.topic}',
+                        style: theme.textTheme.labelLarge,
+                      ),
+                    ),
+                  ),
+                Expanded(
+                  child: _messages.isEmpty
+                      ? _buildWelcome(context)
+                      : ListView.builder(
+                          controller: _scrollController,
+                          padding: const EdgeInsets.all(16),
+                          itemCount: _messages.length,
+                          itemBuilder: (context, index) =>
+                              ChatMessageBubble(message: _messages[index]),
+                        ),
+                ),
+                if (_isWaitingForReply)
+                  const LinearProgressIndicator(
+                    semanticsLabel: 'Waiting for the AI reply',
+                  ),
+                _buildComposer(context),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWelcome(BuildContext context) {
+    final theme = Theme.of(context);
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text(
+          'Ask a general question about Consulate services',
+          style: theme.textTheme.titleMedium,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Answers are generated by an AI model (Llama on Cloudflare Workers AI) from public Consulate information, '
+          'with a link to the official page.',
+          style: theme.textTheme.bodyMedium,
+        ),
+        const SectionHeading('Suggested questions'),
+        Card.outlined(
+          margin: EdgeInsets.zero,
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              for (final (index, question)
+                  in suggestedChatQuestions.indexed) ...[
+                if (index > 0) const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.chat_bubble_outline),
+                  title: Text(question),
+                  trailing: const Icon(Icons.north_east),
+                  onTap: () => _sendQuestion(question),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildComposer(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _questionController,
+              minLines: 1,
+              maxLines: 4,
+              maxLength: 500,
+              textInputAction: TextInputAction.send,
+              onSubmitted: _sendQuestion,
+              decoration: const InputDecoration(
+                labelText: 'Your question',
+                hintText: 'e.g. Which documents prove citizenship?',
+                counterText: '',
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          IconButton.filled(
+            tooltip: 'Send question',
+            iconSize: 28,
+            onPressed: _isWaitingForReply
+                ? null
+                : () => _sendQuestion(_questionController.text),
+            icon: const Icon(Icons.send),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class ChatMessageBubble extends StatelessWidget {
+  const ChatMessageBubble({super.key, required this.message});
+
+  final ChatMessage message;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final (background, foreground) = message.isFromUser
+        ? (scheme.primaryContainer, scheme.onPrimaryContainer)
+        : message.isError
+        ? (scheme.errorContainer, scheme.onErrorContainer)
+        : (scheme.surfaceContainerHighest, scheme.onSurface);
+
+    final bubble = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 560),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (!message.isFromUser)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(
+                    message.isError
+                        ? 'CzechConnect'
+                        : 'AI assistant · AI-generated',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: foreground,
+                    ),
+                  ),
+                ),
+              SelectableText(
+                message.text,
+                style: theme.textTheme.bodyLarge?.copyWith(color: foreground),
+              ),
+              if (message.removedPersonalDetails)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Some personal details were removed before your question was sent.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: foreground,
+                    ),
+                  ),
+                ),
+              if (message.sources.isNotEmpty ||
+                  message.needsOfficialContact) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final source in message.sources)
+                      ActionChip(
+                        avatar: const Icon(Icons.verified_outlined),
+                        label: const Text('Official source'),
+                        tooltip: source,
+                        onPressed: () => showOfficialLinkDialog(
+                          context,
+                          title: 'Official source',
+                          url: source,
+                        ),
+                      ),
+                    if (message.needsOfficialContact)
+                      FilledButton.tonalIcon(
+                        onPressed: () => showOfficialContactSheet(context),
+                        icon: const Icon(Icons.support_agent),
+                        label: const Text('Contact the Consulate'),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        mainAxisAlignment: message.isFromUser
+            ? MainAxisAlignment.end
+            : MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!message.isFromUser) ...[
+            ExcludeSemantics(
+              child: CircleAvatar(
+                radius: 16,
+                backgroundColor: scheme.tertiaryContainer,
+                child: Text(
+                  'AI',
+                  style: TextStyle(
+                    color: scheme.onTertiaryContainer,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
+          Flexible(child: bubble),
+        ],
+      ),
+    );
+  }
+}
+
+// Screen 10: Settings, Privacy and Contact
+enum ImplementationStatus { implemented, simulated, proposed }
+
+class StatusEntry {
+  const StatusEntry(this.feature, this.status);
+
+  final String feature;
+  final ImplementationStatus status;
+}
+
+const List<StatusEntry> implementationStatusEntries = [
+  StatusEntry(
+    'AI assistant answers (Workers AI, via the CzechConnect proxy)',
+    ImplementationStatus.implemented,
+  ),
+  StatusEntry(
+    'Blocking and redaction of emails and long numbers before AI',
+    ImplementationStatus.implemented,
+  ),
+  StatusEntry(
+    'Privacy notice and active consent on the interest form',
+    ImplementationStatus.implemented,
+  ),
+  StatusEntry(
+    'Text size and high-contrast settings',
+    ImplementationStatus.implemented,
+  ),
+  StatusEntry(
+    'Interest form submission and confirmation',
+    ImplementationStatus.simulated,
+  ),
+  StatusEntry('Sending notifications', ImplementationStatus.proposed),
+  StatusEntry(
+    'Database storage, encryption, staff sign-in and role-based access',
+    ImplementationStatus.proposed,
+  ),
+  StatusEntry('Data retention and deletion', ImplementationStatus.proposed),
+  StatusEntry(
+    'AI provider contract: no training, limited retention',
+    ImplementationStatus.proposed,
+  ),
+  StatusEntry('Czech language version', ImplementationStatus.proposed),
+];
+
+class SettingsPrivacyContactScreen extends StatelessWidget {
+  const SettingsPrivacyContactScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final appState = AppStateScope.of(context);
+    final textScalePercent = (appState.textScale * 100).round();
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings, privacy and contact')),
+      body: ReadableWidthList(
+        maxContentWidth: 720,
+        children: [
+          const SectionHeading('Accessibility'),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.format_size),
+            title: Text('Text size: $textScalePercent%'),
+            subtitle: Slider(
+              value: appState.textScale,
+              min: 1.0,
+              max: 1.6,
+              divisions: 6,
+              label: '$textScalePercent%',
+              semanticFormatterCallback: (value) =>
+                  '${(value * 100).round()} percent',
+              onChanged: appState.setTextScale,
+            ),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            secondary: const Icon(Icons.contrast),
+            title: const Text('High contrast colours'),
+            subtitle: const Text(
+              'Stronger contrast between text and backgrounds',
+            ),
+            value: appState.highContrast,
+            onChanged: appState.setHighContrast,
+          ),
+          const SectionHeading('Language'),
+          const ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.translate),
+            title: Text('English'),
+            trailing: Icon(Icons.check),
+          ),
+          const ListTile(
+            contentPadding: EdgeInsets.zero,
+            enabled: false,
+            leading: Icon(Icons.translate),
+            title: Text('Čeština'),
+            subtitle: Text('Proposed. Not included in this prototype.'),
+          ),
+          const SectionHeading('Notifications'),
+          const InfoNotice(
+            message:
+                'All alerts are off until you turn them on. Choices last while the app is open. '
+                'Sending notifications is proposed and not part of this prototype.',
+          ),
+          for (final topic in NotificationTopic.values)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(topic.label),
+              subtitle: Text(topic.description),
+              value: appState.isOptedIn(topic),
+              onChanged: (optedIn) {
+                appState.setNotificationOptIn(topic, optedIn);
+                showFeedback(
+                  context,
+                  '${topic.label} alerts ${optedIn ? 'on' : 'off'}',
+                );
+              },
+            ),
+          const SectionHeading('Privacy'),
+          const FactRow(
+            'Public information: browse everything without an account. Nothing is collected.',
+            icon: Icons.public,
+          ),
+          const FactRow(
+            'Preferences: text size, contrast and alerts are kept on this device while the app is open.',
+            icon: Icons.tune,
+          ),
+          const FactRow(
+            'AI assistant: your question is sent through the CzechConnect proxy to an AI model on '
+            'Cloudflare Workers AI to write a reply. Emails and long numbers are removed first. The app keeps no chat history.',
+            icon: Icons.smart_toy_outlined,
+          ),
+          const FactRow(
+            'Interest form: name, email, location and service only. Simulated: nothing is sent.',
+            icon: Icons.how_to_reg_outlined,
+          ),
+          const FactRow(
+            'Never requested: passport numbers, ID numbers or identity documents.',
+            icon: Icons.block,
+          ),
+          const SectionHeading('What this prototype implements'),
+          for (final entry in implementationStatusEntries)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: Text(entry.feature)),
+                  const SizedBox(width: 12),
+                  ImplementationStatusLabel(status: entry.status),
+                ],
+              ),
+            ),
+          const SectionHeading('Official contact'),
+          const OfficialContactDetails(),
+          const SourceFooter(url: OfficialUrls.contacts),
+        ],
+      ),
+    );
+  }
+}
+
+class ImplementationStatusLabel extends StatelessWidget {
+  const ImplementationStatusLabel({super.key, required this.status});
+
+  final ImplementationStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final (label, background, foreground) = switch (status) {
+      ImplementationStatus.implemented => (
+        'Implemented',
+        scheme.primaryContainer,
+        scheme.onPrimaryContainer,
+      ),
+      ImplementationStatus.simulated => (
+        'Simulated',
+        scheme.tertiaryContainer,
+        scheme.onTertiaryContainer,
+      ),
+      ImplementationStatus.proposed => (
+        'Proposed',
+        scheme.surfaceContainerHighest,
+        scheme.onSurfaceVariant,
+      ),
+    };
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: Text(
+          label,
+          style: Theme.of(context).textTheme.labelMedium
+              ?.copyWith(color: foreground),
+        ),
+      ),
+    );
+  }
+}
+
+// 7. AI chatbot and privacy check
+class ChatbotReply {
+  const ChatbotReply({
+    required this.answer,
+    required this.sources,
+    required this.needsOfficialContact,
+    required this.removedPersonalDetails,
+  });
+
+  final String answer;
+  final List<String> sources;
+  final bool needsOfficialContact;
+  final bool removedPersonalDetails;
+}
+
+class ChatbotException implements Exception {
+  const ChatbotException(this.message);
+
+  final String message;
+}
+
+class ChatbotClient {
+  ChatbotClient({http.Client? httpClient})
+    : _httpClient = httpClient ?? http.Client();
+
+  final http.Client _httpClient;
+  // Stop waiting after 60 seconds.
+  static const Duration _timeout = Duration(seconds: 60);
+  static const int _maxHistoryMessages = 6;
+
+  Future<ChatbotReply> ask({
+    required String question,
+    required List<ChatMessage> history,
+    String? topic,
+  }) async {
+    if (!isChatbotConfigured) {
+      throw const ChatbotException(
+        'The AI service is not connected in this copy of the app. Set chatbotProxyUrl '
+        'to your deployed proxy (see HOW_TO_RUN). You can still contact the Consulate.',
+      );
+    }
+
+    final recentTurns = history.where((message) => !message.isError).toList();
+    final trimmedTurns = recentTurns.length > _maxHistoryMessages
+        ? recentTurns.sublist(recentTurns.length - _maxHistoryMessages)
+        : recentTurns;
+
+    final http.Response response;
+    try {
+      response = await _httpClient
+          .post(
+            Uri.parse(chatbotProxyUrl),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'question': question,
+              'topic': topic,
+              'history': [
+                for (final message in trimmedTurns)
+                  {
+                    'role': message.isFromUser ? 'user' : 'assistant',
+                    'text': message.text,
+                  },
+              ],
+            }),
+          )
+          .timeout(_timeout);
+    } on TimeoutException {
+      throw const ChatbotException(
+        'The AI service took too long to reply. Please try again.',
+      );
+    } catch (_) {
+      throw const ChatbotException(
+        'Could not reach the AI service. Check your connection, or contact the Consulate directly.',
+      );
+    }
+
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(utf8.decode(response.bodyBytes));
+    } on FormatException {
+      throw ChatbotException(
+        'The AI service sent an unreadable reply (HTTP ${response.statusCode}).',
+      );
+    }
+    if (decoded is! Map<String, dynamic>) {
+      throw const ChatbotException('The AI service sent an unexpected reply.');
+    }
+    if (response.statusCode != 200) {
+      throw ChatbotException(
+        decoded['error'] as String? ?? 'The AI service returned an error.',
+      );
+    }
+
+    return ChatbotReply(
+      answer: decoded['answer'] as String? ?? '',
+      sources: [
+        for (final source in decoded['sources'] as List<dynamic>? ?? const [])
+          if (source is String) source,
+      ],
+      needsOfficialContact: decoded['needsOfficialContact'] == true,
+      removedPersonalDetails: decoded['redacted'] == true,
+    );
+  }
+
+  void close() => _httpClient.close();
+}
+
+// Finds emails, phones and passport numbers.
+abstract final class SensitiveDataDetector {
+  static final RegExp _emailAddress = RegExp(r'[^\s@]+@[^\s@]+\.[^\s@]+');
+  static final RegExp _passportStyleId = RegExp(r'\b[A-Za-z]{1,2}\d{6,8}\b');
+  static final RegExp _longNumber = RegExp(r'\+?\d[\d\s-]{6,}\d');
+
+  static bool containsSensitiveData(String text) =>
+      _emailAddress.hasMatch(text) ||
+      _passportStyleId.hasMatch(text) ||
+      _longNumber.hasMatch(text);
+}
